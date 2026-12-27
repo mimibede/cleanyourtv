@@ -372,6 +372,16 @@ final class AppLibraryDialog {
             count.setPadding(0, 0, dp(12), 0);
         }
         panel.addView(header, new LinearLayout.LayoutParams(-1, dp(44)));
+        TextView stockHome = text(activity.getString(R.string.tsco_return_next), 15, Color.WHITE);
+        stockHome.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
+        stockHome.setPadding(dp(12), 0, dp(12), 0);
+        stockHome.setBackgroundResource(R.drawable.pill_bg);
+        stockHome.setFocusable(true);
+        stockHome.setOnClickListener(v -> {
+            close();
+            IranWidgets.openSettings(activity, android.provider.Settings.ACTION_HOME_SETTINGS);
+        });
+        panel.addView(stockHome, new LinearLayout.LayoutParams(-1, dp(36)));
         instructions = text(hint(false), 13, 0xBBFFFFFF);
         instructions.setSingleLine(true);
         instructions.setEllipsize(TextUtils.TruncateAt.END);
@@ -382,7 +392,7 @@ final class AppLibraryDialog {
             instructions.setVisibility(View.GONE);
             heading(activity.getString(R.string.library_empty));
             panel.setFocusableInTouchMode(true);
-            panel.requestFocus();
+            stockHome.requestFocus();
             return;
         }
         shelf = new FrameLayout(activity);
@@ -512,7 +522,10 @@ final class AppLibraryDialog {
         // TV apps keep the leanback launch intent, so an app already running resumes instead of restarting.
         if (tvPackages.contains(app.activityInfo.packageName)) intent.addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-        try { activity.startActivity(intent); }
+        try {
+            activity.startActivity(intent);
+            LastOpened.record(activity, app.activityInfo.packageName);
+        }
         catch (ActivityNotFoundException | SecurityException e) {
             Toast.makeText(activity, activity.getString(R.string.cant_open, label(app)), Toast.LENGTH_SHORT).show();
         }

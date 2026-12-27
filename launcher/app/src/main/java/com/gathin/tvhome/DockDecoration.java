@@ -34,6 +34,11 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
     private final boolean singleRow;
     /** dock_band_all: in a single row, the band runs behind every app instead of the dock apps only. */
     private final boolean bandAll;
+    private TscoWallpaper wallpaperGlass;
+
+    void setWallpaperGlass(TscoWallpaper wallpaper) {
+        wallpaperGlass = wallpaper;
+    }
 
     /**
      * @param translucent the cinematic shelf's band: the artwork and the glow show through it.
@@ -146,6 +151,7 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             shaderTop = rect.top;
             shaderBottom = rect.bottom;
         }
+        if (lightGlass && wallpaperGlass != null) wallpaperGlass.drawGlass(c, parent, rect, radius, 165);
         c.drawRoundRect(rect, radius, radius, band);
         c.drawRoundRect(rect, radius, radius, edge);
     }

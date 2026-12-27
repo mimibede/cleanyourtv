@@ -15,6 +15,7 @@ import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.view.View;
 import android.widget.ImageView;
+import android.widget.TextView;
 
 import java.io.File;
 import java.time.LocalDateTime;
@@ -45,6 +46,8 @@ final class ClockScene {
     private final View content;
     private final ClockRefresh clockRefresh;
     private final ImageView ambient;
+    private final TextView persianDate;
+    private final TextView gregorianDate;
     private final GradientDrawable glow;
     private int colorIndex;
     private int glowColor;
@@ -71,6 +74,7 @@ final class ClockScene {
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
+            updateDates();
             moveClock();
             shiftGlow();
             advanceWallpaper();
@@ -81,6 +85,8 @@ final class ClockScene {
     /** root is the inflated dream_clock layout. */
     ClockScene(View root) {
         content = root.findViewById(R.id.dreamContent);
+        persianDate = root.findViewById(R.id.dreamPersianDate);
+        gregorianDate = root.findViewById(R.id.dreamGregorianDate);
         clockRefresh = new ClockRefresh(content);
         ambient = root.findViewById(R.id.dreamAmbient);
         glow = new GradientDrawable();
@@ -93,6 +99,7 @@ final class ClockScene {
     }
 
     void start() {
+        updateDates();
         content.setAlpha(0f);
         content.post(() -> {
             placeClock();
@@ -236,25 +243,45 @@ final class ClockScene {
     }
 
     private void moveClock() {
-        content.animate().alpha(0f).setDuration(900).withLayer().withEndAction(() -> {
-            placeClock();
-            content.animate().alpha(1f).setDuration(1200).withLayer().start();
-        }).start();
+        View parent = (View) content.getParent();
+        float[] point = nextPosition(parent);
+        content.animate().x(point[0]).y(point[1]).setDuration(8_000L).start();
+        float startX = content.getX();
+        float startY = content.getY();
+        for (int i = 1; i <= GLOW_STEPS; i++) {
+            float t = (float) i / GLOW_STEPS;
+            float eased = (float) ((1 - Math.cos(Math.PI * t)) / 2);
+            handler.postDelayed(() -> centerGlow(parent, startX + (point[0] - startX) * eased,
+                    startY + (point[1] - startY) * eased), i * GLOW_STEP_MS);
+        }
     }
 
     /** A random spot that keeps the whole clock on screen, with the glow centred behind it. */
     private void placeClock() {
         View parent = (View) content.getParent();
+        float[] point = nextPosition(parent);
+        content.setX(point[0]);
+        content.setY(point[1]);
+        centerGlow(parent, point[0], point[1]);
+    }
+
+    private float[] nextPosition(View parent) {
         int maxX = Math.max(0, parent.getWidth() - content.getWidth());
         int maxY = Math.max(0, parent.getHeight() - content.getHeight());
-        float x = maxX * (0.1f + 0.8f * random.nextFloat());
-        float y = maxY * (0.1f + 0.8f * random.nextFloat());
-        content.setX(x);
-        content.setY(y);
+        return new float[]{maxX * (0.1f + 0.8f * random.nextFloat()), maxY * (0.1f + 0.8f * random.nextFloat())};
+    }
+
+    private void centerGlow(View parent, float x, float y) {
         if (parent.getWidth() > 0 && parent.getHeight() > 0) {
             glow.setGradientCenter((x + content.getWidth() / 2f) / parent.getWidth(),
                     (y + content.getHeight() / 2f) / parent.getHeight());
         }
+    }
+
+    private void updateDates() {
+        java.time.LocalDate today = java.time.LocalDate.now(IranCalendar.ZONE);
+        persianDate.setText(IranCalendar.persian(today));
+        gregorianDate.setText(IranCalendar.gregorianText(today));
     }
 
     private void shiftGlow() {

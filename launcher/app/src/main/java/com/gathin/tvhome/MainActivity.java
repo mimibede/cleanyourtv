@@ -82,7 +82,6 @@ import java.io.IOException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Calendar;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -184,6 +183,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private TextView greeting;
     private View clockBlock;
     private View btnInputs;
+    private IranWidgets iranWidgets;
+    private TscoWallpaper tscoWallpaper;
+    private boolean storagePrompted;
+    private boolean refreshingUsage;
+    private Map<String, Long> usageRankings = java.util.Collections.emptyMap();
     /** config show_inputs_pill: false keeps the Inputs pill hidden even when the TV has inputs. */
     private boolean showInputsPill = true;
     private TextView btnWifi;
@@ -215,7 +219,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private boolean inputsCecStateOnly;
     private boolean shamsi;
     /** greeting_name: said after the greeting, which is shown in capitals. */
-    private String greetingName = "";
     /** Optional time-of-day backdrop (config.xml, sky_intensity); 0 keeps it hidden. */
     private SkyView sky;
     private String vpnApp;
@@ -272,7 +275,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private FestiveLamp lamp;
     private BellDrawable bell;
     private MarigoldDrawable marigold;
-    private int greetingColor;
     /** The day the petal shower last played, so it greets the first Home of each day only. */
     private static LocalDate lastPetalShower;
     /** boot_to_live_tv: open the Live TV app on the first Home of each boot. */
@@ -303,7 +305,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private final BroadcastReceiver wakeReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            openStartAppOnWake();
+            tscoWallpaper.wake();
+            if (openOnStartOnWake) openStartAppOnWake();
         }
     };
     /** wait_storage: true until storage has mounted or the timeout fires, then false for the rest of the process. */
@@ -430,6 +433,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // Updates send REMOVED followed by ADDED; keep the tile until the new APK is ready.
             if (Intent.ACTION_PACKAGE_REMOVED.equals(intent.getAction())
                     && intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return;
+            adapter.clearPalette();
             // In the background this only marks the tiles stale; onResume rebuilds them once.
             if (!tileRefresh.onPackagesChanged()) return;
             reloadApps(false);
@@ -525,6 +529,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // the theme's background, so launch looks the same.
         getWindow().setBackgroundDrawable(null);
         wallpaperPlayer = new WallpaperPlayer(this, root, cfg);
+        tscoWallpaper = new TscoWallpaper(this, (android.widget.FrameLayout) root);
+        tscoWallpaper.choose();
         sky = findViewById(R.id.sky);
         sky.setIntensity(cfg.skyIntensity);
         glass = findViewById(R.id.glass);
@@ -558,7 +564,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         greeting = findViewById(R.id.greeting);
         clockBlock = findViewById(R.id.leftBlock);
         clockRefresh = new ClockRefresh(clockBlock);
-        greetingColor = greeting.getCurrentTextColor();
         if (!cfg.showGreeting) greeting.setVisibility(View.GONE);
         // Keep the other header layouts as designed: their extra lines change the block's centre.
         if (!cfg.showGreeting && !cfg.dateBelowClock && !cfg.shamsiDate && !cfg.lunarDate
@@ -608,7 +613,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         lunar = cfg.lunarDate;
         lunarOffset = Lunar.offsetFor(cfg.lunarUtcOffset, Locale.getDefault());
         if (lunar) lunarDate.setVisibility(View.VISIBLE);
-        greetingName = cfg.greetingName;
         if (cfg.dateBelowClock) moveDateBelowClock();
         if (cfg.dateBelowClock && cfg.iconOnlyButtons && !cfg.topMenu
                 && !getResources().getBoolean(R.bool.rtl_menu_bar)) {
@@ -701,8 +705,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             public void onChildViewDetachedFromWindow(@NonNull View v) {
             }
         });
-        if (dockRow) grid.addItemDecoration(new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames, cfg.dockOpacity, cfg.dockGlass, cfg.dockEvenPadding, cfg.dockBand,
-                singleRow, cfg.dockBandAll));
+        if (dockRow) {
+            DockDecoration decoration = new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames,
+                    cfg.dockOpacity, cfg.dockGlass, cfg.dockEvenPadding, cfg.dockBand, singleRow, cfg.dockBandAll);
+            decoration.setWallpaperGlass(tscoWallpaper);
+            grid.addItemDecoration(decoration);
+        }
         if (cfg.fadeRows) TopFade.attach(grid, 48 * density);
         // Reduced motion: the tiles are simply there, with no entrance (reloadApps skips it there too).
         if (animations && !reducedMotion) {
@@ -846,7 +854,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
         btnInputs = findViewById(R.id.btnInputs);
         View btnSettings = findViewById(R.id.btnSettings);
-        btnInputs.setOnClickListener(v -> showInputs());
+        iranWidgets = new IranWidgets(this);
         btnWifi.setOnClickListener(v -> openNetworkPill());
         btnVpn.setOnClickListener(v -> openVpnPill());
         btnWifi.setOnLongClickListener(v -> {
@@ -976,7 +984,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         } else {
             registerReceiver(packageReceiver, packageFilter);
         }
-        if (openOnStartOnWake) {
+        {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 registerReceiver(wakeReceiver, new IntentFilter(Intent.ACTION_SCREEN_ON), Context.RECEIVER_NOT_EXPORTED);
             } else {
@@ -1162,6 +1170,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // Back from an app opened from its tile, focus is still on that tile, so the cinematic "Last opened" line kept
         // the time from before this launch ("2 days ago" right after opening it). Refresh it.
         if (cinematic && heroMeta != null && lastFocused >= 0 && lastFocused < adapter.appCount()) updateHeroMeta(lastFocused);
+        refreshTscoUsage();
+        if (!storagePrompted && android.os.Build.VERSION.SDK_INT <= 32
+                && checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED
+                && !getPreferences(MODE_PRIVATE).getBoolean("tsco_storage_asked", false)) {
+            storagePrompted = true;
+            getPreferences(MODE_PRIVATE).edit().putBoolean("tsco_storage_asked", true).apply();
+            requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE}, 902);
+        }
         // The network and Inputs pills keep their state while Home is in the background, and callbacks update them
         // when the network or the inputs change, so this refresh only catches anything missed. Its binder calls
         // (about 7 ms on a TCL C755, most of it WifiManager.getConnectionInfo) would hold up the first frame back
@@ -1424,7 +1441,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** Hides the glass when focus leaves the tiles (added in onCreate, removed in onDestroy). */
     private final ViewTreeObserver.OnGlobalFocusChangeListener glassFocusListener = (oldF, newF) -> {
         boolean onTile = newF != null && newF.getId() == R.id.card;
-        if (!onTile) hideGlass();
+        if (!onTile) {
+            hideGlass();
+            findViewById(R.id.tscoGridSelection).setVisibility(View.INVISIBLE);
+        }
     };
 
     private void onStorageMounted() {
@@ -1445,7 +1465,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         cancelHoldOk();
         if (gameDay != null) gameDay.shutdown();
         unregisterReceiver(packageReceiver);
-        if (openOnStartOnWake) unregisterReceiver(wakeReceiver);
+        unregisterReceiver(wakeReceiver);
+        tscoWallpaper.close();
         if (waitingForStorage) {
             handler.removeCallbacks(storageTimeout);
             unregisterReceiver(storageReceiver);
@@ -1936,6 +1957,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         View item = (View) card.getParent();
         if (dockRow && (singleRow || position < COLUMNS)) {
+            findViewById(R.id.tscoGridSelection).setVisibility(View.INVISIBLE);
             // Dock: park it at the bottom of the screen and show the top shelf for this app. In a single row
             // every tile is in the dock's row, which never scrolls vertically.
             int decoratedTop = item.getTop() - (int) (6 * density);
@@ -1952,6 +1974,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // Below the dock (or in a plain grid) the glow follows the tile without the big name; letting it
             // fade out left the grid on plain black.
             showGlowOnly(position);
+            showGridSelection(position);
             // Scroll just enough so the whole glass (not only the tile) is visible.
             revealRect.set(0, -(int) pad * 2, item.getWidth(), item.getHeight() + (int) pad);
             grid.requestChildRectangleOnScreen(item, revealRect, reducedMotion);
@@ -2065,7 +2088,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      * scrimPercent of its strength (cinematic_scrim). cinematic_art 0 leaves the artwork out, 0 percent the scrim.
      */
     private void setUpCinematicShelf(int scrimPercent) {
-        heroName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 68f);
+        heroName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 50f);
         heroName.setLetterSpacing(-0.025f);
         heroMeta.setVisibility(View.INVISIBLE);   // keeps its height, so the name does not jump when it fills in
         heroDots.setVisibility(heroDotsShown ? View.VISIBLE : View.GONE);
@@ -2139,16 +2162,32 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private void updateHeroMeta(int position) {
         long when = LastOpened.get(this, adapter.packageAt(position));
         if (when <= 0) {
-            heroMeta.setVisibility(View.INVISIBLE);
+            heroMeta.setText("سابقه‌ای ثبت نشده");
+            heroMeta.setVisibility(View.VISIBLE);
             return;
         }
-        String rel = LastOpened.describe(this, when);
-        String text = getString(R.string.last_opened, rel);
+        java.time.LocalDate day = java.time.Instant.ofEpochMilli(when).atZone(IranCalendar.ZONE).toLocalDate();
+        String rel = IranCalendar.persian(day) + "، " + IranCalendar.time(when);
+        String text = "آخرین استفاده · " + rel;
         SpannableString line = new SpannableString(text);
         int at = text.indexOf(rel);
         if (at >= 0) line.setSpan(new ForegroundColorSpan(0xFFFFFFFF), at, at + rel.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         heroMeta.setText(line);
         heroMeta.setVisibility(View.VISIBLE);
+    }
+
+    private void showGridSelection(int position) {
+        TextView selection = findViewById(R.id.tscoGridSelection);
+        String line = adapter.labelAt(position);
+        long last = LastOpened.get(this, adapter.packageAt(position));
+        if (last > 0) {
+            java.time.LocalDate day = java.time.Instant.ofEpochMilli(last).atZone(IranCalendar.ZONE).toLocalDate();
+            line += " · " + IranCalendar.persian(day) + "، " + IranCalendar.time(last);
+        } else {
+            line += " · سابقه‌ای ثبت نشده";
+        }
+        selection.setText(line);
+        selection.setVisibility(View.VISIBLE);
     }
 
     /** One dot per dock app, the focused one drawn long and white. Hebrew docks start on the right, so do the dots. */
@@ -2812,52 +2851,38 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     private void updateGreeting() {
-        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        int res;
-        // Locale-specific day parts (app language on Android 13+).
-        // Indonesian: Pagi 00-10, Siang 10-15, Sore 15-18, Malam 18-24.
-        // Spain (es-ES) and Catalan: "Buenas tardes" into the evening; "Buenas noches" from 21.
-        // Latin American Spanish (es-MX, es-AR, …) keeps the default hours: evening strings are also
-        // «Buenas noches», and there «Buenas noches» from ~17 matches local use better than Spain's 21.
-        Locale locale = getResources().getConfiguration().getLocales().get(0);
-        String lang = locale.getLanguage();
-        String country = locale.getCountry();
-        if ("in".equals(lang) || "id".equals(lang)) {
-            if (hour < 10) res = R.string.good_morning;
-            else if (hour < 15) res = R.string.good_afternoon;
-            else if (hour < 18) res = R.string.good_evening;
-            else res = R.string.good_night;
-        } else if (("es".equals(lang) && "ES".equals(country)) || "ca".equals(lang)) {
-            if (hour < 6) res = R.string.good_night;
-            else if (hour < 12) res = R.string.good_morning;
-            else if (hour < 21) res = R.string.good_afternoon;
-            else res = R.string.good_night;
-        } else if ("da".equals(lang)) {
-            // Danish day parts: "Godmorgen" until 11, then "God formiddag" to noon.
-            if (hour < 5) res = R.string.good_night;
-            else if (hour < 11) res = R.string.good_morning;
-            else if (hour < 12) res = R.string.good_forenoon;
-            else if (hour < 18) res = R.string.good_afternoon;
-            else if (hour < 22) res = R.string.good_evening;
-            else res = R.string.good_night;
-        } else {
-            if (hour < 5) res = R.string.good_night;
-            else if (hour < 12) res = R.string.good_morning;
-            else if (hour < 17) res = R.string.good_afternoon;
-            else if (hour < 22) res = R.string.good_evening;
-            else res = R.string.good_night;
-        }
-        String festiveGreeting = festive ? festival.greetingText(getResources()) : "";
-        if (!festiveGreeting.isEmpty()) {
-            greeting.setText(festiveGreeting);
-            greeting.setTextColor(liftTowardsWhite(festival.accentColor(), 0.25f));
-        } else {
-            greeting.setText(greetingName.isEmpty() ? getString(res)
-                    : getString(R.string.greeting_with_name, getString(res), greetingName));
-            greeting.setTextColor(greetingColor);
-        }
-        if (shamsi) shamsiDate.setText(Shamsi.today(getResources()));
+        java.time.ZonedDateTime now = java.time.ZonedDateTime.now(IranCalendar.ZONE);
+        greeting.setText(IranCalendar.greeting(now.getHour()));
+        shamsiDate.setText(IranCalendar.persian(now.toLocalDate()));
+        ((TextView) findViewById(R.id.date)).setText(IranCalendar.gregorianText(now.toLocalDate()));
         if (lunar) lunarDate.setText(Lunar.today(getResources(), lunarOffset));
+        if (iranWidgets != null) iranWidgets.update();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 902 && grantResults.length > 0
+                && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) tscoWallpaper.choose();
+    }
+
+    private void refreshTscoUsage() {
+        if (refreshingUsage) return;
+        refreshingUsage = true;
+        Context context = getApplicationContext();
+        new Thread(() -> {
+            LastOpened.refresh(context);
+            Map<String, Long> next = LastOpened.rankings(context);
+            runOnUiThread(() -> {
+                refreshingUsage = false;
+                if (isDestroyed() || !resumed) return;
+                if (!usageRankings.equals(next)) {
+                    usageRankings = next;
+                    reloadApps(false);
+                }
+                if (cinematic && lastFocused >= 0 && lastFocused < adapter.appCount()) updateHeroMeta(lastFocused);
+            });
+        }, "tsco-usage").start();
     }
 
     // ---- race-weekend panel (a theme's race_calendar) -----------------------------------------------
@@ -3334,23 +3359,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     /** Hides the Inputs pill when it would have nothing to list: streaming boxes have no HDMI-in, AV or tuner. */
     private void updateInputsButton() {
-        if (!showInputsPill) {
-            btnInputs.setVisibility(View.GONE);
-            return;
-        }
-        boolean any = liveTvIntent() != null || !sourcePanelService.isEmpty()
-                || (coocaaSources && !CoocaaSources.list(this).isEmpty());
-        TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
-        if (!any && tim != null) {
-            for (TvInputInfo info : tim.getTvInputList()) {
-                // Inputs hidden in Settings > Inputs are left out of the menu, so they don't count here either.
-                if (info.isPassthroughInput() && !info.isHidden(this)) {
-                    any = true;
-                    break;
-                }
-            }
-        }
-        btnInputs.setVisibility(any ? View.VISIBLE : View.GONE);
+        btnInputs.setVisibility(View.VISIBLE);
     }
 
     /** boot_to_live_tv, or the Open on start app: the first time Home comes up after the TV starts, open that app
@@ -3844,6 +3853,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         PopupWindow popup = glassPopup(panel, (int) (200 * density));
         if (!launcherSettingsButton) addSettingsMenuRow(rows, popup, R.string.launcher_settings, () -> startActivityForResult(
                 new Intent(this, LauncherSettingsActivity.class), LAUNCHER_SETTINGS_REQUEST));
+        addSettingsMenuRow(rows, popup, R.string.tsco_usage_settings,
+                () -> IranWidgets.openSettings(this, Settings.ACTION_USAGE_ACCESS_SETTINGS));
         // Firmware that ships its own settings app next to the AOSP one (Xiaomi China is one): the
         // vendor app holds pages the AOSP settings has no row for, such as Account & Security with
         // the ADB switch. Offered here only while one of them is installed.

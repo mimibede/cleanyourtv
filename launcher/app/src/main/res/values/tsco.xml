@@ -1,0 +1,7 @@
+<resources>
+    <color name="tsco_calendar_focus">#FF285886</color>
+    <color name="tsco_calendar_mark">#5534ACBB</color>
+    <color name="tsco_calendar_today">#FF1D6269</color>
+    <string name="tsco_return_next" translatable="false">بازگشت به لانچر اصلی (Next UI)</string>
+    <string name="tsco_usage_settings" translatable="false">دسترسی به سابقهٔ استفاده</string>
+</resources>

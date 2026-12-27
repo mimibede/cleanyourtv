@@ -2,9 +2,16 @@ package com.gathin.tvhome;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.app.AppOpsManager;
+import android.app.usage.UsageStats;
+import android.app.usage.UsageStatsManager;
+import android.os.Process;
 import android.text.format.DateUtils;
 
 import java.util.Locale;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Collections;
 
 /**
  * When an app was last opened from Home, for the cinematic shelf's "Last opened" line: the launcher notes the
@@ -13,18 +20,56 @@ import java.util.Locale;
  */
 final class LastOpened {
     private static final String PREFS = "last_opened";
+    private static volatile Map<String, UsageStats> systemUsage;
 
     private LastOpened() {
     }
 
     /** Notes that Home just opened this app. */
-    static void record(Context ctx, String pkg) {
+    static synchronized void record(Context ctx, String pkg) {
         prefs(ctx).edit().putLong(pkg, System.currentTimeMillis()).apply();
+        SharedPreferences counts = ctx.getSharedPreferences("tsco_launch_counts", Context.MODE_PRIVATE);
+        counts.edit().putLong(pkg, counts.getLong(pkg, 0L) + 1).apply();
     }
 
     /** Milliseconds since the epoch, or 0 when Home never opened the app. */
     static long get(Context ctx, String pkg) {
-        return pkg == null ? 0L : prefs(ctx).getLong(pkg, 0L);
+        if (pkg == null) return 0L;
+        Map<String, UsageStats> snapshot = systemUsage;
+        UsageStats app = snapshot == null ? null : snapshot.get(pkg);
+        return Math.max(app == null ? 0L : app.getLastTimeUsed(), prefs(ctx).getLong(pkg, 0L));
+    }
+
+    static void refresh(Context ctx) {
+        AppOpsManager ops = ctx.getSystemService(AppOpsManager.class);
+        UsageStatsManager manager = ctx.getSystemService(UsageStatsManager.class);
+        try {
+            if (ops != null && manager != null && ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    Process.myUid(), ctx.getPackageName()) == AppOpsManager.MODE_ALLOWED) {
+                long now = System.currentTimeMillis();
+                systemUsage = manager.queryAndAggregateUsageStats(now - 30L * 86_400_000L, now);
+                return;
+            }
+        } catch (SecurityException ignored) {
+            // Use local launch history.
+        }
+        systemUsage = null;
+    }
+
+    static Map<String, Long> rankings(Context ctx) {
+        Map<String, UsageStats> snapshot = systemUsage;
+        Map<String, Long> scores = new HashMap<>();
+        if (snapshot != null && !snapshot.isEmpty()) {
+            for (Map.Entry<String, UsageStats> app : snapshot.entrySet()) {
+                scores.put(app.getKey(), app.getValue().getTotalTimeInForeground());
+            }
+            return scores;
+        }
+        SharedPreferences counts = ctx.getSharedPreferences("tsco_launch_counts", Context.MODE_PRIVATE);
+        for (Map.Entry<String, ?> entry : counts.getAll().entrySet()) {
+            if (entry.getValue() instanceof Long) scores.put(entry.getKey(), (Long) entry.getValue());
+        }
+        return scores.isEmpty() ? Collections.emptyMap() : scores;
     }
 
     /**

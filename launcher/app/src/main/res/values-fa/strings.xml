@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">خانهٔ فارسی تسکو</string>
+    <string name="wifi">وای‌فای</string>
+    <string name="settings">تنظیمات</string>
+    <string name="launcher_settings">تنظیمات لانچر</string>
+    <string name="native_settings">تنظیمات دستگاه</string>
+    <string name="home_settings">انتخاب لانچر پیش‌فرض</string>
+    <string name="dream_name">ساعت فارسی تسکو</string>
+    <string name="app_library">کتابخانهٔ برنامه‌ها</string>
+    <string name="reorder">چیدمان برنامه‌ها</string>
+    <string name="library_empty">برنامه‌ای برای اجرا پیدا نشد</string>
+    <string name="library_on_home">روی صفحهٔ خانه</string>
+    <string name="library_add_home">افزودن به صفحهٔ خانه</string>
+    <string name="library_remove_shortcut">برداشتن میانبر از خانه</string>
+    <string name="library_open">باز کردن</string>
+    <string name="library_app_info">اطلاعات برنامه</string>
+    <string name="library_save_failed">ذخیرهٔ میانبر ممکن نبود</string>
+    <string name="library_recent">تازه · افزودن به خانه</string>
+    <string name="library_hint_add">برای افزودن OK را بزنید · برای گزینه‌ها نگه دارید</string>
+    <string name="library_hint_open">برای اجرا OK را بزنید · برای گزینه‌ها نگه دارید</string>
+    <string name="cant_open">باز کردن %1$s ممکن نبود</string>
+    <plurals name="library_app_count">
+        <item quantity="one">%1$d برنامه</item>
+        <item quantity="other">%1$d برنامه</item>
+    </plurals>
+</resources>
