@@ -28,6 +28,13 @@ jobs:
           ./gradlew --no-daemon testReleaseUnitTest lintRelease :app:assembleRelease \
             -PunsignedLauncherRelease -PlauncherApplicationId=ir.tsco.persianhome \
             -PlauncherVersionCode="$((1000 + GITHUB_RUN_NUMBER))"
+      - name: Upload lint report after failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-lint-report
+          path: launcher/app/build/reports/lint-results-release.html
+          if-no-files-found: ignore
       - name: Sign and verify universal APK
         env:
           KEYSTORE_BASE64: ${{ secrets.TSCO_KEYSTORE_BASE64 }}

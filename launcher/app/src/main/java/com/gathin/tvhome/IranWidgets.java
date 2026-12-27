@@ -95,8 +95,8 @@ final class IranWidgets {
         try {
             if (adapter != null && !adapter.isEnabled()) label = "بلوتوث خاموش";
             if (adapter != null && adapter.isEnabled()) {
-                boolean connected = adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothProfile.STATE_CONNECTED
-                        || adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothProfile.STATE_CONNECTED
+                boolean connected = adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothAdapter.STATE_CONNECTED
+                        || adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothAdapter.STATE_CONNECTED
                         || !manager.getConnectedDevices(BluetoothProfile.GATT).isEmpty();
                 label = connected ? "بلوتوث متصل" : "بلوتوث روشن";
             }
